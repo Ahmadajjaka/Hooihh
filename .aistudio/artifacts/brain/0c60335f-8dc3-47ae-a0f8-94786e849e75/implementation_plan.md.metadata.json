@@ -1,0 +1,6 @@
+{
+  "summary": "Comprehensive audit and repair plan for MAMO Accounting: restores missing Room comprehensive accounting entities matching the SQLite v2 migration schema, hardens DAO upsert operations against foreign-key constraint failures, resolves all compiler/lint/locale issues across the app, and updates the GitHub Actions workflow to run tests and lint and publish ready-to-install APKs as both Artifacts and GitHub Releases without requiring any custom signing keystore.",
+  "updatedAt": "2026-12-02T12:45:54.618109138Z",
+  "requestFeedback": true,
+  "userFacing": true
+}
