@@ -1,0 +1,126 @@
+
+name: Extract MAMO ZIP into Repository
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: extract-mamo-zip
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    name: Extract ZIP and Commit Files
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Extract ZIP Safely
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ZIP_FILE="خردوات-المامو (6).zip"
+
+          if [ ! -f "$ZIP_FILE" ]; then
+            echo "::error::ZIP file not found!"
+            exit 1
+          fi
+
+          python3 <<'PY'
+          from zipfile import ZipFile
+          from pathlib import Path, PurePosixPath
+          import shutil
+
+          archive = Path("خردوات-المامو (6).zip")
+          max_files = 20000
+          max_size = 1024 * 1024 * 1024
+
+          with ZipFile(archive) as z:
+              files = [i for i in z.infolist() if not i.is_dir()]
+
+              if not files:
+                  raise SystemExit("Archive is empty")
+
+              if len(files) > max_files:
+                  raise SystemExit("Too many files")
+
+              if sum(i.file_size for i in files) > max_size:
+                  raise SystemExit("Archive exceeds 1 GB")
+
+              entries = []
+
+              for info in files:
+                  name = info.filename.replace("\\", "/")
+                  p = PurePosixPath(name)
+
+                  if p.is_absolute() or any(
+                      x in ("", ".", "..") for x in p.parts
+                  ):
+                      raise SystemExit(f"Unsafe path: {name}")
+
+                  if ".git" in p.parts:
+                      raise SystemExit("Git metadata is forbidden")
+
+                  mode = (info.external_attr >> 16) & 0o170000
+                  if mode == 0o120000:
+                      raise SystemExit("Symbolic links are forbidden")
+
+                  entries.append((info, p))
+
+              roots = {p.parts[0] for _, p in entries}
+
+              strip = (
+                  len(roots) == 1
+                  and all(len(p.parts) > 1 for _, p in entries)
+              )
+
+              for info, p in entries:
+                  parts = p.parts[1:] if strip else p.parts
+                  target = Path(*parts)
+
+                  target.parent.mkdir(
+                      parents=True, exist_ok=True
+                  )
+
+                  with z.open(info) as src:
+                      with target.open("wb") as dst:
+                          shutil.copyfileobj(src, dst)
+
+          print(f"Extracted {len(files)} files successfully.")
+          PY
+
+          rm -- "$ZIP_FILE"
+
+      - name: Commit Extracted Files
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          git config user.name "github-actions[bot]"
+          git config user.email \
+            "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git add -A
+
+          if git diff --cached --quiet; then
+            echo "No changes detected"
+            exit 0
+          fi
+
+          git commit -m "Extract MAMO ZIP into repository"
+          git push origin HEAD:main
+
+      - name: Verify Extraction
+        run: |
+          test ! -f "خردوات-المامو (6).zip"
+          echo "Extraction completed successfully!"
