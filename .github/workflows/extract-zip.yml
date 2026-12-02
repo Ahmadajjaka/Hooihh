@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: write
+  actions: read
 
 concurrency:
   group: extract-mamo-zip
@@ -15,16 +16,17 @@ jobs:
   extract:
     name: Extract ZIP and Commit Files
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
 
     steps:
       - name: Checkout Repository
         uses: actions/checkout@v4
         with:
           ref: main
+          token: ${{ secrets.WORKFLOW_TOKEN }}
           fetch-depth: 1
 
-      - name: Extract ZIP Safely
+      - name: Check ZIP File
         shell: bash
         run: |
           set -euo pipefail
@@ -32,9 +34,16 @@ jobs:
           ZIP_FILE="خردوات-المامو (6).zip"
 
           if [ ! -f "$ZIP_FILE" ]; then
-            echo "::error::ZIP file not found!"
+            echo "::error::ZIP file not found: $ZIP_FILE"
             exit 1
           fi
+
+          echo "ZIP file found successfully."
+
+      - name: Extract ZIP Safely
+        shell: bash
+        run: |
+          set -euo pipefail
 
           python3 <<'PY'
           from zipfile import ZipFile
@@ -72,8 +81,12 @@ jobs:
                       raise SystemExit("Git metadata is forbidden")
 
                   mode = (info.external_attr >> 16) & 0o170000
+
                   if mode == 0o120000:
                       raise SystemExit("Symbolic links are forbidden")
+
+                  if not p.parts:
+                      raise SystemExit(f"Invalid path: {name}")
 
                   entries.append((info, p))
 
@@ -86,10 +99,15 @@ jobs:
 
               for info, p in entries:
                   parts = p.parts[1:] if strip else p.parts
+
+                  if not parts:
+                      continue
+
                   target = Path(*parts)
 
                   target.parent.mkdir(
-                      parents=True, exist_ok=True
+                      parents=True,
+                      exist_ok=True
                   )
 
                   with z.open(info) as src:
@@ -99,7 +117,7 @@ jobs:
           print(f"Extracted {len(files)} files successfully.")
           PY
 
-          rm -- "$ZIP_FILE"
+          rm -- "خردوات-المامو (6).zip"
 
       - name: Commit Extracted Files
         shell: bash
@@ -113,14 +131,22 @@ jobs:
           git add -A
 
           if git diff --cached --quiet; then
-            echo "No changes detected"
+            echo "No changes detected."
             exit 0
           fi
 
           git commit -m "Extract MAMO ZIP into repository"
+
           git push origin HEAD:main
 
       - name: Verify Extraction
+        shell: bash
         run: |
-          test ! -f "خردوات-المامو (6).zip"
+          set -euo pipefail
+
+          if [ -f "خردوات-المامو (6).zip" ]; then
+            echo "::error::ZIP file still exists!"
+            exit 1
+          fi
+
           echo "Extraction completed successfully!"
